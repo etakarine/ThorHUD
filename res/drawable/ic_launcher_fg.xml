@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer pill -->
+    <path
+        android:fillColor="#FF1A212C"
+        android:strokeColor="#FF4AD7B0"
+        android:strokeWidth="3.5"
+        android:pathData="M36,38 L72,38 C80.84,38 88,45.16 88,54 C88,62.84 80.84,70 72,70 L36,70 C27.16,70 20,62.84 20,54 C20,45.16 27.16,38 36,38 Z" />
+    <!-- Waveform -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF4AD7B0"
+        android:strokeWidth="4.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M31,54 L41,54 L46.5,45 L53,63 L59,49.5 L63.5,54 L77,54" />
+    <!-- Accent dots -->
+    <path
+        android:fillColor="#FFFFB347"
+        android:pathData="M31,54 m-2.2,0 a2.2,2.2 0 1,0 4.4,0 a2.2,2.2 0 1,0 -4.4,0" />
+    <path
+        android:fillColor="#FF4AD7B0"
+        android:pathData="M77,54 m-2.2,0 a2.2,2.2 0 1,0 4.4,0 a2.2,2.2 0 1,0 -4.4,0" />
+</vector>
