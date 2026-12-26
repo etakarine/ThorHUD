@@ -108,4 +108,4 @@ Output: `ThorHUD-v1.1.0.apk` (a local signing keystore `thorhud.keystore` is gen
 ## Credits & License
 
 - `PServerBinder` invocation pattern and dual-panel `SurfaceFlinger --timestats` per-layer measurement approach inspired by [keiretrogaming/pulse](https://github.com/keiretrogaming/pulse).
-- Licensed under the [MIT License](LICENSE).
+- Released into the public domain under [The Unlicense](LICENSE) — completely unrestricted; fork, modify, or use it however you like.
