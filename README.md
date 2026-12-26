@@ -1,6 +1,6 @@
 # ThorHUD
 
-A tiny (**61 KB**), zero-dependency performance HUD overlay built specifically for the **AYN Thor** dual-screen Android handheld — **no Shizuku, no root/Magisk, no Wireless Debugging pairing, no ads, and no internet permission**.
+A tiny (**65 KB**), zero-dependency performance HUD overlay built specifically for the **AYN Thor** dual-screen Android handheld — **no Shizuku, no root/Magisk, no Wireless Debugging pairing, no ads, and no tracking**.
 
 **Why I built this:** Other apps for the same job were either cumbersome to set up (requiring Shizuku and Wireless Debugging pairing) or didn't offer a simple, customizable way to show just the stats I wanted. I also wanted a **consistent** overlay across everything I play, since each game, emulator, and native port comes with its own built-in counter and layout. ThorHUD was vibe-coded with Gemini in an interactive back-and-forth, taking inspiration from tools like [PULSE](https://github.com/keiretrogaming/pulse), [FPS-Meter-Android](https://github.com/rdevz-ph/FPS-Meter-Android), [Peanuts Native](https://github.com/igawa6/peanuts-native), and [Wayfinder](https://github.com/Thor-Wayfinder/thor-wayfinder) to put everything I needed into one tiny, hassle-free overlay.
 
@@ -65,6 +65,7 @@ Smart labels keep the pill clean: when only CPU temp is enabled it renders `54°
 - **Size (`60–160%`)**, **Opacity (`20–100%`, shown at just under 80% at most while locked, because Android 12+ blocks taps through anything more solid)**, **Edge Margin (`2–36 dp`)**, **Refresh Rate (`0.5s` / `1.0s`)**, **Temp Unit (`°C` / `°F`)**
 - **Quick Settings Tile** (with 1-tap *Add Quick Settings Tile* button inside the app)
 - **Notification Controls:** `Hide / Show` and `Stop`
+- **Update alerts:** one silent notification per new version plus a banner in the app; tapping either opens the GitHub release page
 - **Sleeps with the screen:** all polling stops while the screen is off
 - **Optional toggles:** `Auto-hide on home screen` (off by default — always shows everywhere when ON) and `Start on boot`
 
@@ -79,13 +80,13 @@ Smart labels keep the pill clean: when only CPU temp is enabled it renders `54°
   - `POST_NOTIFICATIONS` — show the ongoing `Hide/Show` + `Stop` notification on Android 13+
   - `RECEIVE_BOOT_COMPLETED` — optional *Start on boot*
   - `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` — optional *Unrestricted* battery prompt
-  - **No `INTERNET` permission** — 100% offline.
+  - `INTERNET` — used only for the update check, which asks GitHub for the latest release about once a day (hourly at most while GitHub is unreachable). Nothing is downloaded or installed for you, and you can turn it off under *Setup & Diagnostics*. With it off, ThorHUD only goes online if you tap *Check for Updates*.
 
 ---
 
 ## Install
 
-1. Download `ThorHUD-v1.1.1.apk` from [Releases](../../releases/latest) and install it on your AYN Thor.
+1. Download `ThorHUD-v1.2.0.apk` from [Releases](../../releases/latest) and install it on your AYN Thor.
 2. Open **ThorHUD** → tap **Grant Overlay Permission**.
 3. *(Recommended)* Tap **Set Battery to Unrestricted** and **Add Quick Settings Tile**.
 4. Flip the top-right switch **On** (or toggle the **ThorHUD** tile in Quick Settings).
@@ -102,7 +103,7 @@ export JAVA_HOME=/path/to/jdk-21
 ./build.sh
 ```
 
-Output: `ThorHUD-v1.1.1.apk` (a local signing keystore `thorhud.keystore` is generated on first build and ignored by git).
+Output: `ThorHUD-v1.2.0.apk` (a local signing keystore `thorhud.keystore` is generated on first build and ignored by git).
 
 ---
 

@@ -10,4 +10,7 @@
     <string name="notif_hide">Hide</string>
     <string name="notif_show">Show</string>
     <string name="notif_stop">Stop</string>
+    <string name="update_channel">App updates</string>
+    <string name="update_title">ThorHUD %1$s is available</string>
+    <string name="update_text">Tap to open the download page on GitHub</string>
 </resources>

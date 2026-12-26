@@ -66,7 +66,9 @@ public class HudOverlayService extends Service {
     private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            if (telemetry != null) telemetry.setPaused(Intent.ACTION_SCREEN_OFF.equals(intent.getAction()));
+            boolean off = Intent.ACTION_SCREEN_OFF.equals(intent.getAction());
+            if (telemetry != null) telemetry.setPaused(off);
+            if (!off && isRunning) UpdateCheck.checkIfDue(HudOverlayService.this);
         }
     };
 
@@ -138,6 +140,7 @@ public class HudOverlayService extends Service {
         attachOrUpdateOverlay();
         broadcastState();
         HudTileService.requestUpdate(this);
+        UpdateCheck.checkIfDue(this);
         return START_STICKY;
     }
 

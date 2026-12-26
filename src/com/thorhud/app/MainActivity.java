@@ -64,6 +64,8 @@ public class MainActivity extends Activity {
     private TextView diagText;
     private TextView permBtn;
     private TextView battBtn;
+    private TextView updateBanner;
+    private TextView updateBtn;
     private LinearLayout itemsContainer;
 
     private final List<Chip> themeChips = new ArrayList<>();
@@ -121,6 +123,7 @@ public class MainActivity extends Activity {
             registerReceiver(stateReceiver, new IntentFilter(HudOverlayService.ACTION_STATE_CHANGED));
         }
         syncRuntimeState();
+        UpdateCheck.checkIfDue(this);
     }
 
     @Override
@@ -169,6 +172,12 @@ public class MainActivity extends Activity {
         });
         header.addView(masterSwitch);
         topWrap.addView(header);
+
+        updateBanner = makeActionButton("", true, this::openReleasePage);
+        updateBanner.setVisibility(View.GONE);
+        LinearLayout.LayoutParams bannerLp = matchWrapMarginBottom(0);
+        bannerLp.topMargin = dp(8);
+        topWrap.addView(updateBanner, bannerLp);
 
         previewStage = new PreviewBackdrop(this);
         LinearLayout.LayoutParams stageLp = new LinearLayout.LayoutParams(
@@ -387,7 +396,12 @@ public class MainActivity extends Activity {
                 startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
             }
         });
-        setupCard.addView(battBtn, matchWrapMarginBottom(dp(10)));
+        setupCard.addView(battBtn, matchWrapMarginBottom(dp(8)));
+
+        updateBtn = makeActionButton("Check for Updates", false, this::checkForUpdates);
+        setupCard.addView(updateBtn, matchWrapMarginBottom(dp(4)));
+        addSwitchRow(setupCard, "Check for updates automatically", "Asks GitHub once a day. The only thing that uses the internet",
+                UpdateCheck.isAuto(this), on -> UpdateCheck.setAuto(this, on));
 
         diagText = new TextView(this);
         diagText.setTextColor(MUTED);
@@ -561,6 +575,28 @@ public class MainActivity extends Activity {
         syncRuntimeState();
     }
 
+    private void openReleasePage() {
+        try {
+            startActivity(UpdateCheck.releasePageIntent());
+        } catch (Throwable t) {
+            Toast.makeText(this, "No browser found. Visit " + UpdateCheck.RELEASE_PAGE, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void checkForUpdates() {
+        if (UpdateCheck.availableVersion(this) != null) {
+            openReleasePage();
+            return;
+        }
+        Toast.makeText(this, "Checking GitHub…", Toast.LENGTH_SHORT).show();
+        UpdateCheck.check(this, ok -> runOnUiThread(() -> {
+            String v = UpdateCheck.availableVersion(this);
+            Toast.makeText(this, !ok ? "Couldn't reach GitHub. Check your connection"
+                    : v != null ? "ThorHUD " + v + " is available"
+                    : "You have the latest version", Toast.LENGTH_SHORT).show();
+        }));
+    }
+
     private void requestAddQsTile() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             StatusBarManager sbm = getSystemService(StatusBarManager.class);
@@ -690,12 +726,18 @@ public class MainActivity extends Activity {
         battBtn.setText(unrestricted ? "Battery Optimization: Unrestricted ✓" : "Set Battery to Unrestricted");
         styleActionBtn(battBtn, false, unrestricted);
 
+        String installed = UpdateCheck.installedVersion(this);
+        String newer = UpdateCheck.availableVersion(this);
+        updateBanner.setVisibility(newer != null ? View.VISIBLE : View.GONE);
+        updateBanner.setText("ThorHUD " + newer + " is available. Tap to open GitHub");
+        updateBtn.setText(newer != null ? "Open Download Page (" + newer + ")" : "Check for Updates (installed: " + installed + ")");
+
         boolean ps = PServerClient.isAvailable();
         if (!hasOverlay) {
             statusBadge.setText("● Overlay permission needed");
             statusBadge.setTextColor(ERR);
         } else if (ps) {
-            statusBadge.setText(running ? "● Active · PServer ready (v1.1)" : "● PServer ready (v1.1)");
+            statusBadge.setText(running ? "● Active · PServer ready (v" + installed + ")" : "● PServer ready (v" + installed + ")");
             statusBadge.setTextColor(running ? ACCENT : 0xFF8BE2C8);
         } else {
             statusBadge.setText(running ? "● Active · Fallback mode" : "● Fallback mode (no PServer)");
