@@ -2,6 +2,8 @@
 
 A tiny (**61 KB**), zero-dependency performance HUD overlay built specifically for the **AYN Thor** dual-screen Android handheld — **no Shizuku, no root/Magisk, no Wireless Debugging pairing, no ads, and no internet permission**.
 
+**Why I built this:** Other apps for the same job were either cumbersome to set up (requiring Shizuku and Wireless Debugging pairing) or didn't offer a simple, customizable way to show just the stats I wanted. I also wanted a **consistent** overlay across everything I play, since each game, emulator, and native port comes with its own built-in counter and layout. ThorHUD was vibe-coded with Gemini in an interactive back-and-forth, taking inspiration from tools like [PULSE](https://github.com/keiretrogaming/pulse), [FPS-Meter-Android](https://github.com/rdevz-ph/FPS-Meter-Android), [Peanuts Native](https://github.com/igawa6/peanuts-native), and [Wayfinder](https://github.com/Thor-Wayfinder/thor-wayfinder) to put everything I needed into one tiny, hassle-free overlay.
+
 > **How it works without Shizuku:** AYN's Thor firmware ships a built-in vendor service called `PServerBinder` (the same backend used by stock handheld tuning tools). ThorHUD calls `PServerBinder` directly to pull real `SurfaceFlinger` game FPS and sysfs thermal/clock/load/power metrics in **one lightweight shell call per tick**.
 
 ---
