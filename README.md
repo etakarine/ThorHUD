@@ -8,6 +8,12 @@ A tiny (**61 KB**), zero-dependency performance HUD overlay built specifically f
 
 ## Screenshots
 
+### In-Game Examples
+| Dark Glass (`30 FPS` — *Persona 3 Reload*) | RTSS (`60 FPS` — *BioShock*) |
+| :---: | :---: |
+| ![In-game Dark Glass 30 FPS](docs/screenshots/ingame-top.png) | ![In-game RTSS 60 FPS](docs/screenshots/ingame-top-2.png) |
+
+### Settings App
 | Presets, Layout & Live Preview | Custom Items & Reordering |
 | :---: | :---: |
 | ![Presets and layout](docs/screenshots/01-presets-layout.png) | ![Items and ordering](docs/screenshots/02-items-order.png) |
