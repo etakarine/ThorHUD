@@ -53,7 +53,7 @@ if [ ! -f "$KEYSTORE" ]; then
 fi
 
 echo "[6/6] Signing & verifying APK..."
-APK_OUT="$APP_DIR/ThorHUD-v1.1.0.apk"
+APK_OUT="$APP_DIR/ThorHUD-v1.1.1.apk"
 "$BT/apksigner" sign \
   --ks "$KEYSTORE" \
   --ks-key-alias thorhud \

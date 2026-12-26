@@ -13,8 +13,10 @@ import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
+import android.hardware.input.InputManager;
 import android.os.Build;
 import android.os.IBinder;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.util.TypedValue;
 import android.view.Display;
@@ -61,6 +63,13 @@ public class HudOverlayService extends Service {
         }
     };
 
+    private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (telemetry != null) telemetry.setPaused(Intent.ACTION_SCREEN_OFF.equals(intent.getAction()));
+        }
+    };
+
     private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
         @Override public void onDisplayAdded(int displayId) { attachOrUpdateOverlay(); }
         @Override public void onDisplayRemoved(int displayId) {
@@ -83,6 +92,9 @@ public class HudOverlayService extends Service {
         } else {
             registerReceiver(configReceiver, new IntentFilter(HudPrefs.ACTION_CONFIG_CHANGED));
         }
+        IntentFilter screen = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+        screen.addAction(Intent.ACTION_SCREEN_ON);
+        registerReceiver(screenReceiver, screen);
         if (displayManager != null) {
             displayManager.registerDisplayListener(displayListener, null);
         }
@@ -119,6 +131,8 @@ public class HudOverlayService extends Service {
         if (telemetry == null) {
             telemetry = new TelemetryEngine(this, this::onTelemetry);
         }
+        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+        telemetry.setPaused(pm != null && !pm.isInteractive());
         telemetry.start(HudPrefs.getRefreshMs(this));
 
         attachOrUpdateOverlay();
@@ -254,10 +268,23 @@ public class HudOverlayService extends Service {
                 HudPrefs.isTempF(this),
                 HudPrefs.isColorCues(this),
                 HudPrefs.getActiveItems(this));
+        pillView.setAlpha(1f); // opacity is on the window here, see windowAlpha()
         TelemetryEngine.Snapshot snap = lastSnapshot;
         if (snap != null) {
             pillView.updateSnapshot(snap);
         }
+    }
+
+    /**
+     * Android 12+ drops taps that pass through another app's window above a set opacity (80% by
+     * default), even a click-through one, and it only looks at the window's own alpha.
+     */
+    private float windowAlpha(boolean clickThrough) {
+        float alpha = HudPrefs.getOpacityPercent(this) / 100f;
+        if (!clickThrough || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return alpha;
+        InputManager im = (InputManager) getSystemService(INPUT_SERVICE);
+        float max = im != null ? im.getMaximumObscuringOpacityForTouch() : 0.8f;
+        return Math.min(alpha, Math.max(0f, max - 0.01f)); // stay just under the limit
     }
 
     private WindowManager.LayoutParams buildLayoutParams(Context ctx) {
@@ -276,6 +303,7 @@ public class HudOverlayService extends Service {
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 flags,
                 PixelFormat.TRANSLUCENT);
+        lp.alpha = windowAlpha(!free);
         lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
 
         if (free) {
@@ -376,6 +404,7 @@ public class HudOverlayService extends Service {
             telemetry = null;
         }
         try { unregisterReceiver(configReceiver); } catch (Throwable ignored) {}
+        try { unregisterReceiver(screenReceiver); } catch (Throwable ignored) {}
         if (displayManager != null) {
             try { displayManager.unregisterDisplayListener(displayListener); } catch (Throwable ignored) {}
         }

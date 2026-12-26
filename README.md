@@ -34,9 +34,9 @@ A tiny (**61 KB**), zero-dependency performance HUD overlay built specifically f
 
 ### 14 Toggleable & Reorderable Metrics
 Enable any combination and arrange them in any order with instant **▲ / ▼** buttons:
-- **FPS** — Real on-screen game FPS via `SurfaceFlinger --timestats` (`present2present` histogram), using a **dual-panel per-layer fix** so Screen-2 UI updates never skew a 30 fps game's reading
+- **FPS** — Real on-screen game FPS via `SurfaceFlinger --timestats` (`present2present` histogram), using a **dual-panel per-layer fix** so Screen-2 UI updates never skew a 30 fps game's reading; freezes count toward the number
 - **FPS Graph** — Smooth mini sparkline graph drawn right inside the pill
-- **1% Low** (`1%L`) — Low-end frame rate stability across the recent window
+- **1% Low** (`1%L`) — Average FPS over the slowest 1% of frames in the last 60 seconds, tracked per game
 - **Frame Time** (`ms`)
 - **CPU Temp** — Peak across the Thor's 18 `cpuss`/`cpu` thermal zones (`°C` or `°F`)
 - **GPU Temp** — Peak across the Thor's 8 `gpuss` thermal zones
@@ -45,7 +45,7 @@ Enable any combination and arrange them in any order with instant **▲ / ▼** 
 - **GPU Load %** — From `/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage`
 - **CPU Clock** — Peak across `cpufreq/policy*/scaling_cur_freq`
 - **GPU Clock** — From `/sys/class/kgsl/kgsl-3d0/clock_mhz`
-- **Power Draw (`W`)** — Live `current_now × voltage_now` from battery sysfs *(shows `--` while trickle-charging near 0 mA)*
+- **Power Draw (`W`)** — Live `current_now × voltage_now` from battery sysfs *(shows `--` while plugged in, when the battery current is charging rather than usage)*
 - **RAM Usage** — Used / Total GB via `ActivityManager`
 - **Battery %** — Sticky broadcast (zero root calls) with charging bolt icon
 
@@ -62,9 +62,10 @@ Smart labels keep the pill clean: when only CPU temp is enabled it renders `54°
 - **Screen selector:** **Top Screen** (`displayId 0`) or **Bottom Screen** (`Screen-2`)
 - **6 Anchor Positions:** `Top-Left`, `Top-Center`, `Top-Right`, `Bot-Left`, `Bot-Center`, `Bot-Right` — completely **click-through** (`FLAG_NOT_TOUCHABLE` / `FLAG_NOT_FOCUSABLE`) when locked
 - **Free Drag Mode:** Unlock to drag the pill anywhere, then turn off to lock & restore click-through
-- **Size (`60–160%`)**, **Opacity (`20–100%`)**, **Edge Margin (`2–36 dp`)**, **Refresh Rate (`0.5s` / `1.0s`)**, **Temp Unit (`°C` / `°F`)**
+- **Size (`60–160%`)**, **Opacity (`20–100%`, shown at just under 80% at most while locked, because Android 12+ blocks taps through anything more solid)**, **Edge Margin (`2–36 dp`)**, **Refresh Rate (`0.5s` / `1.0s`)**, **Temp Unit (`°C` / `°F`)**
 - **Quick Settings Tile** (with 1-tap *Add Quick Settings Tile* button inside the app)
 - **Notification Controls:** `Hide / Show` and `Stop`
+- **Sleeps with the screen:** all polling stops while the screen is off
 - **Optional toggles:** `Auto-hide on home screen` (off by default — always shows everywhere when ON) and `Start on boot`
 
 ---
@@ -84,7 +85,7 @@ Smart labels keep the pill clean: when only CPU temp is enabled it renders `54°
 
 ## Install
 
-1. Download `ThorHUD-v1.1.0.apk` from [Releases](../../releases/latest) and install it on your AYN Thor.
+1. Download `ThorHUD-v1.1.1.apk` from [Releases](../../releases/latest) and install it on your AYN Thor.
 2. Open **ThorHUD** → tap **Grant Overlay Permission**.
 3. *(Recommended)* Tap **Set Battery to Unrestricted** and **Add Quick Settings Tile**.
 4. Flip the top-right switch **On** (or toggle the **ThorHUD** tile in Quick Settings).
@@ -101,7 +102,7 @@ export JAVA_HOME=/path/to/jdk-21
 ./build.sh
 ```
 
-Output: `ThorHUD-v1.1.0.apk` (a local signing keystore `thorhud.keystore` is generated on first build and ignored by git).
+Output: `ThorHUD-v1.1.1.apk` (a local signing keystore `thorhud.keystore` is generated on first build and ignored by git).
 
 ---
 

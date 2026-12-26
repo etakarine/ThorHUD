@@ -10,12 +10,12 @@ import android.content.pm.ResolveInfo;
 import android.os.BatteryManager;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.Choreographer;
 
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileReader;
-import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -29,8 +29,9 @@ import java.util.concurrent.TimeUnit;
  * Single-call-per-tick telemetry engine tuned for the AYN Thor (QCS8550 / Adreno 740).
  *
  * Uses AYN's built-in PServerBinder (zero Shizuku, zero Magisk) to pull all hardware metrics
- * in one shell script call per tick, outputting one pipe-separated line:
- *   TH|fps|frameMs|cpuTemp|gpuTemp|gpuLoad|gpuMhz|cpuKhz|statTot|statIdle|curUa|voltUv|fgPkg
+ * in one shell script call per tick, outputting one line. Frame-time totals follow the sensor
+ * values as "~" separated parts, see {@link FrameStats}:
+ *   TH|cpuTemp|gpuTemp|gpuLoad|gpuMhz|cpuKhz|statTot|statIdle|curUa|voltUv|fgPkg~S|...~L|...
  *
  * Battery %, charging state, battery temp, and RAM come directly from Android APIs (0 root calls).
  */
@@ -94,12 +95,13 @@ public final class TelemetryEngine {
         void onSnapshot(Snapshot s);
     }
 
-    private static final String SCRIPT_NAME = "thorhud_sample_v2.sh";
+    private static final String SCRIPT_NAME = "thorhud_sample_v4.sh";
     private static final String DISCOVER_SCRIPT = "thorhud_zones_v2.sh";
-    private static final long HOLD_FPS_MS = 3500L;
+    // Bridges one tick without frames; longer than that is a real stall and shows "--"
+    private static final long HOLD_FPS_MS = 1500L;
 
-    private static final String SYSTEM_LAYERS =
-            "= none|com[.]thorhud[.]app|com[.]android[.]systemui|StatusBar|NavigationBar|ScreenDecor|Wallpaper|launcher3|InputMethod|Splash";
+    // Start the totals over before the reply gets longer than PServer is known to return (~1000)
+    private static final int MAX_LINE = 800;
 
     private final Context ctx;
     private final Listener listener;
@@ -111,12 +113,14 @@ public final class TelemetryEngine {
     private ScheduledExecutorService scheduler;
     private ScheduledFuture<?> task;
     private volatile boolean running;
+    private volatile boolean paused;
     private volatile boolean timeStatsEnabled;
     private volatile int intervalMs = 1000;
 
     // Battery (0 root calls)
     private volatile int batteryPct = -1;
     private volatile boolean charging;
+    private volatile boolean pluggedIn;
     private volatile float batTempC = Float.NaN;
     private volatile boolean batteryRegistered;
 
@@ -132,8 +136,7 @@ public final class TelemetryEngine {
     private String lastFgPkg = "";
     private long prevCpuTotal = -1L;
     private long prevCpuIdle = -1L;
-    private final float[] fpsRing = new float[HISTORY_SIZE];
-    private int ringCount = 0;
+    private final FrameStats frameStats = new FrameStats();
 
     // Choreographer fallback
     private int choreoFrames;
@@ -201,31 +204,11 @@ public final class TelemetryEngine {
         int status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
         charging = status == BatteryManager.BATTERY_STATUS_CHARGING
                 || status == BatteryManager.BATTERY_STATUS_FULL;
+        pluggedIn = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
         int rawBatTemp = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1);
         if (rawBatTemp > 0) {
             batTempC = rawBatTemp / 10f;
         }
-    }
-
-    private void pushFpsSample(int fps) {
-        if (fps <= 0) return;
-        if (ringCount < HISTORY_SIZE) {
-            fpsRing[ringCount++] = fps;
-        } else {
-            System.arraycopy(fpsRing, 1, fpsRing, 0, HISTORY_SIZE - 1);
-            fpsRing[HISTORY_SIZE - 1] = fps;
-        }
-    }
-
-    private int computeLow1Fps() {
-        if (ringCount < 3) return lastGoodFps;
-        float[] sorted = Arrays.copyOf(fpsRing, ringCount);
-        Arrays.sort(sorted);
-        // Take the slowest ~10% slice (min 1 sample) across our short window as a responsive 1%L indicator
-        int take = Math.max(1, Math.round(ringCount * 0.1f));
-        float sum = 0f;
-        for (int i = 0; i < take; i++) sum += sorted[i];
-        return Math.round(sum / take);
     }
 
     private void readRam(float[] out) {
@@ -262,7 +245,38 @@ public final class TelemetryEngine {
             t.setDaemon(true);
             return t;
         });
-        task = scheduler.scheduleAtFixedRate(this::pollOnce, 50L, intervalMs, TimeUnit.MILLISECONDS);
+        if (!paused) {
+            task = scheduler.scheduleAtFixedRate(this::pollOnce, 50L, intervalMs, TimeUnit.MILLISECONDS);
+        }
+    }
+
+    /** Stops all polling while the screen is off. Can be called before {@link #start}. */
+    public synchronized void setPaused(boolean pause) {
+        if (paused == pause) return;
+        paused = pause;
+        if (!running || scheduler == null) return;
+        if (!pause) {
+            reschedule();
+            return;
+        }
+        if (task != null) {
+            task.cancel(false);
+            task = null;
+        }
+        // On the poll thread, so it can't overlap a running tick or the first tick after resuming
+        scheduler.execute(() -> {
+            if (timeStatsEnabled) {
+                PServerClient.exec("dumpsys SurfaceFlinger --timestats -disable -clear >/dev/null 2>&1");
+                timeStatsEnabled = false;
+            }
+            prevCpuTotal = -1L;
+            prevCpuIdle = -1L;
+        });
+        main.post(() -> {
+            try { Choreographer.getInstance().removeFrameCallback(choreoCb); } catch (Throwable ignored) {}
+            choreoWindowStart = 0L;
+            choreoFrames = 0;
+        });
     }
 
     public synchronized void updateInterval(int refreshMs) {
@@ -275,7 +289,7 @@ public final class TelemetryEngine {
 
     private void reschedule() {
         if (task != null) task.cancel(false);
-        if (scheduler != null && !scheduler.isShutdown()) {
+        if (!paused && scheduler != null && !scheduler.isShutdown()) {
             task = scheduler.scheduleAtFixedRate(this::pollOnce, intervalMs, intervalMs, TimeUnit.MILLISECONDS);
         }
     }
@@ -309,7 +323,7 @@ public final class TelemetryEngine {
     }
 
     private void pollOnce() {
-        if (!running) return;
+        if (!running || paused) return;
         if (PServerClient.isAvailable()) {
             pollPServer();
         } else {
@@ -320,6 +334,7 @@ public final class TelemetryEngine {
     private void pollPServer() {
         if (!timeStatsEnabled) {
             PServerClient.exec("dumpsys SurfaceFlinger --timestats -enable -clear >/dev/null 2>&1");
+            frameStats.resetBaseline();
             timeStatsEnabled = true;
         }
         if (cpuZonesCache == null) {
@@ -351,34 +366,19 @@ public final class TelemetryEngine {
                 }
             }
             if (line != null) {
-                String[] p = line.split("\\|", -1);
-                // TH|fps|frameMs|cpuTemp|gpuTemp|gpuLoad|gpuMhz|cpuKhz|statTot|statIdle|curUa|voltUv|fgPkg
-                if (p.length >= 13) {
-                    float f = parseFloatSafe(p[1]);
-                    if (f > 0f) {
-                        fps = Math.round(f);
-                        lastGoodFps = fps;
-                        lastGoodFpsAt = System.currentTimeMillis();
-                        pushFpsSample(fps);
-                    }
-                    float fm = parseFloatSafe(p[2]);
-                    if (fm > 0f) {
-                        frameMs = fm;
-                        lastGoodFrameMs = fm;
-                    } else if (fps > 0) {
-                        frameMs = 1000f / fps;
-                        lastGoodFrameMs = frameMs;
-                    }
-                    cpuTempC = normalizeTempC(parseFloatSafe(p[3]));
-                    gpuTempC = normalizeTempC(parseFloatSafe(p[4]));
-                    gpuLoadPct = parseLeadingInt(p[5]);
+                String[] p = line.split("~", 2)[0].split("\\|", -1);
+                // TH|cpuTemp|gpuTemp|gpuLoad|gpuMhz|cpuKhz|statTot|statIdle|curUa|voltUv|fgPkg
+                if (p.length >= 11) {
+                    cpuTempC = normalizeTempC(parseFloatSafe(p[1]));
+                    gpuTempC = normalizeTempC(parseFloatSafe(p[2]));
+                    gpuLoadPct = parseLeadingInt(p[3]);
                     if (gpuLoadPct < 0 || gpuLoadPct > 100) gpuLoadPct = -1;
-                    int gm = parseLeadingInt(p[6]);
+                    int gm = parseLeadingInt(p[4]);
                     if (gm > 0) gpuMhz = gm;
-                    int ck = parseLeadingInt(p[7]);
+                    int ck = parseLeadingInt(p[5]);
                     if (ck > 0) cpuMhz = Math.round(ck / 1000f);
-                    long tot = parseLongSafe(p[8]);
-                    long idle = parseLongSafe(p[9]);
+                    long tot = parseLongSafe(p[6]);
+                    long idle = parseLongSafe(p[7]);
                     if (tot > 0 && idle >= 0) {
                         if (prevCpuTotal >= 0 && tot > prevCpuTotal) {
                             long dt = tot - prevCpuTotal;
@@ -390,35 +390,55 @@ public final class TelemetryEngine {
                         prevCpuTotal = tot;
                         prevCpuIdle = idle;
                     }
-                    long curUa = parseLongSafe(p[10]);
-                    long voltUv = parseLongSafe(p[11]);
-                    if (curUa != Long.MIN_VALUE && voltUv > 0) {
+                    long curUa = parseLongSafe(p[8]);
+                    long voltUv = parseLongSafe(p[9]);
+                    // Plugged in, this is the current going into the battery, not what the Thor uses
+                    if (!pluggedIn && curUa != Long.MIN_VALUE && voltUv > 0) {
                         float w = (Math.abs((double) curUa) * (double) voltUv) / 1e12d > 0.01
                                 ? (float) ((Math.abs((double) curUa) * (double) voltUv) / 1e12d)
                                 : Float.NaN;
                         if (!Float.isNaN(w) && w < 60f) powerW = w;
                     }
-                    String fg = p[12].trim();
+                    String fg = p[10].trim();
+                    boolean switchedApp = !fg.isEmpty() && !lastFgPkg.isEmpty() && !fg.equals(lastFgPkg);
                     if (!fg.isEmpty()) {
                         fgPkg = fg;
                         lastFgPkg = fg;
+                    }
+                    if (switchedApp) {
+                        // Skip this tick: an app coming back would count its time away as a freeze
+                        PServerClient.exec("dumpsys SurfaceFlinger --timestats -clear >/dev/null 2>&1");
+                        frameStats.resetBaseline();
+                    } else {
+                        float f = frameStats.ingest(line, fgPkg, SystemClock.elapsedRealtime());
+                        if (f > 0f) {
+                            fps = Math.max(1, Math.round(f));
+                            frameMs = 1000f / f;
+                            lastGoodFps = fps;
+                            lastGoodFrameMs = frameMs;
+                            lastGoodFpsAt = SystemClock.elapsedRealtime();
+                        }
+                        if (line.length() > MAX_LINE) {
+                            PServerClient.exec("dumpsys SurfaceFlinger --timestats -clear >/dev/null 2>&1");
+                            frameStats.resetBaseline();
+                        }
                     }
                 }
             }
         }
 
-        if (fps <= 0 && lastGoodFps > 0 && (System.currentTimeMillis() - lastGoodFpsAt) < HOLD_FPS_MS) {
+        if (fps <= 0 && lastGoodFps > 0 && (SystemClock.elapsedRealtime() - lastGoodFpsAt) < HOLD_FPS_MS) {
             fps = lastGoodFps;
             frameMs = lastGoodFrameMs;
         }
 
         float[] ram = new float[2];
         readRam(ram);
-        float[] histCopy = Arrays.copyOf(fpsRing, HISTORY_SIZE);
-        int low1 = computeLow1Fps();
+        float[] hist = frameStats.history(HISTORY_SIZE);
+        int low1 = frameStats.low1Fps(SystemClock.elapsedRealtime());
 
         final Snapshot snap = new Snapshot(
-                fps, low1, frameMs, histCopy, ringCount,
+                fps, low1, frameMs, hist, hist.length,
                 cpuTempC, gpuTempC, batTempC,
                 cpuLoadPct, gpuLoadPct, cpuMhz, gpuMhz,
                 powerW, ram[0], ram[1],
@@ -500,35 +520,20 @@ public final class TelemetryEngine {
             "      x=substr($0, RSTART, RLENGTH); split(x, a, \"/\"); print a[1]; exit\n" +
             "    }\n" +
             "  }')\n" +
-            "sf=$(dumpsys SurfaceFlinger --timestats -dump -maxlayers 16 2>/dev/null | awk -v P=\"$fg\" '\n" +
-            "  function commitLayer(){\n" +
-            "    if((lf+0)>(blf+0) && lname !~ /= none/){ blf=lf; blaf=laf }\n" +
-            "    if(P!=\"\" && index(lname,P)>0 && lh!=\"\" && (lf+0)>(mlf+0)){ mlf=lf; mh=lh }\n" +
-            "    if((P==\"\" || index(lname,P)==0) && lh!=\"\" && lname !~ /" + SYSTEM_LAYERS + "/ && (lf+0)>(olf+0)){ olf=lf; oh=lh }\n" +
-            "  }\n" +
-            "  function hist(str,  n,i,f,a,ms,c){ n=split(str,f,\" \"); for(i=1;i<=n;i++){ split(f[i],a,\"=\"); ms=a[1]+0; c=a[2]+0; if(c>0 && ms<100){ bc[ms]+=c } } }\n" +
-            "  BEGIN{ g=1 }\n" +
-            "  /layerName =/ { commitLayer(); g=0; lf=0; laf=0; lh=\"\"; lname=$0 }\n" +
-            "  g==1 && $1==\"displayRefreshRate\" && ($3+0)>(rr+0) { rr=$3 }\n" +
-            "  g==1 && /presentToPresent histogram/ { gh=1; next }\n" +
-            "  g==1 && gh==1 { gh=0; gl=$0 }\n" +
-            "  g==0 && $1==\"totalFrames\" { lf=$3 }\n" +
-            "  g==0 && $1==\"averageFPS\" { laf=$3 }\n" +
-            "  g==0 && /present2present histogram/ { ph=1; next }\n" +
-            "  g==0 && ph==1 { ph=0; lh=$0 }\n" +
-            "  END{\n" +
-            "    commitLayer();\n" +
-            "    if(mh!=\"\"){ hist(mh) } else if(oh!=\"\"){ hist(oh) } else if(gl!=\"\"){ hist(gl) }\n" +
-            "    vs=(rr>0)?(1000.0/rr):0;\n" +
-            "    for(b in bc){ m=b+0; n=bc[b]; t=m; if(vs>0){ k=int(m/vs+0.5); if(k<1)k=1; t=k*vs } sc+=n; sm+=t*n }\n" +
-            "    fps=(sm>0)?(1000.0*sc/sm):blaf;\n" +
-            "    if(rr>0 && fps>rr) fps=rr;\n" +
-            "    fms=(fps>0)?(1000.0/fps):0;\n" +
-            "    printf \"%.1f|%.1f\", fps+0, fms+0\n" +
-            "  }\n" +
+            // Totals are not cleared here: FrameStats compares them with the previous tick.
+            // Everything goes on ONE line: PServer did not return multi-line output.
+            "frames=$(dumpsys SurfaceFlinger --timestats -dump -maxlayers 16 2>/dev/null | awk '\n" +
+            "  function hist(  i,a,o){ o=\"\"; for(i=1;i<=NF;i++){ split($i,a,\"=\"); if(a[2]+0>0) o=o (o==\"\"?\"\":\",\") (a[1]+0) \":\" a[2] } return o }\n" +
+            "  $1==\"statsStart\" { printf \"~S|%s|.\", $3 }\n" +
+            "  $1==\"displayRefreshRate\" { rr=$3; if(rr+0>mr+0) mr=rr }\n" +
+            "  $1==\"layerName\" { layer=1; name=$0; sub(/^ *layerName = /,\"\",name); gsub(/[|~]/,\"_\",name) }\n" +
+            "  !layer && /^presentToPresent histogram/ { gh=1; next }\n" +
+            "  gh { gh=0; g=hist() }\n" +
+            "  layer && /^present2present histogram/ { ph=1; next }\n" +
+            "  ph { ph=0; h=hist(); if(h!=\"\") printf \"~L|%s|%s|%s|.\", rr, name, h }\n" +
+            "  END { if(!layer) printf \"~G|%s|%s|.\", mr, g }\n" +
             "')\n" +
-            "dumpsys SurfaceFlinger --timestats -clear >/dev/null 2>&1\n" +
-            "echo \"TH|$sf|$cmax|$gmax|$gload|$gmhz|$ckhz|$tot|$idle|$cur|$volt|$fg\"\n";
+            "echo \"TH|$cmax|$gmax|$gload|$gmhz|$ckhz|$tot|$idle|$cur|$volt|$fg$frames\"\n";
     }
 
     private void pollFallback() {
@@ -538,12 +543,13 @@ public final class TelemetryEngine {
             }
         });
         float tempC = readFallbackCpuTemp();
-        if (choreoFps > 0) pushFpsSample(choreoFps);
+        if (choreoFps > 0) frameStats.addPlain(choreoFps, SystemClock.elapsedRealtime());
+        float[] hist = frameStats.history(HISTORY_SIZE);
         float[] ram = new float[2];
         readRam(ram);
         float fm = choreoFps > 0 ? 1000f / choreoFps : Float.NaN;
         final Snapshot snap = new Snapshot(
-                choreoFps, computeLow1Fps(), fm, Arrays.copyOf(fpsRing, HISTORY_SIZE), ringCount,
+                choreoFps, frameStats.low1Fps(SystemClock.elapsedRealtime()), fm, hist, hist.length,
                 tempC, Float.NaN, batTempC,
                 -1, -1, -1, -1,
                 Float.NaN, ram[0], ram[1],
