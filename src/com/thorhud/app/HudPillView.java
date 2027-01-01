@@ -251,7 +251,7 @@ public class HudPillView extends View {
                         Float.isNaN(frameMs) ? dimText : theme.textColor, "ms", mutedText, false, false);
             case CPU_TEMP:
                 return new Token(item, prefixTemps ? "C " : "", mutedText,
-                        formatTemp(cpuTempC), tempColor(cpuTempC, 60f, 75f), false, false);
+                        formatCpuTemp(cpuTempC), tempColor(cpuTempC, 60f, 75f), false, false);
             case GPU_TEMP:
                 return new Token(item, prefixTemps ? "G " : "G ", mutedText,
                         formatTemp(gpuTempC), tempColor(gpuTempC, 60f, 75f), false, false);
@@ -286,6 +286,11 @@ public class HudPillView extends View {
                 return new Token(item, batteryPct >= 0 ? batteryPct + "%" : "--%",
                         batteryColor(), "", mutedText, false, charging);
         }
+    }
+
+    /** AYN's TEMP tile drops the decimals instead of rounding, so the CPU reading does too. */
+    private String formatCpuTemp(float c) {
+        return Float.isNaN(c) || tempF ? formatTemp(c) : (int) c + "°";
     }
 
     private String formatTemp(float c) {

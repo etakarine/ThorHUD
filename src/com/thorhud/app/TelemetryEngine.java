@@ -124,6 +124,9 @@ public final class TelemetryEngine {
     private volatile float batTempC = Float.NaN;
     private volatile boolean batteryRegistered;
 
+    /** The one sensor AYN's own TEMP tile shows on the Thor (looked up by name, not zone number). */
+    private static final String AYN_CPU_ZONE = "cpu-0-1";
+
     // Discovered sysfs paths
     private volatile String cpuZonesCache;
     private volatile String gpuZonesCache;
@@ -451,16 +454,19 @@ public final class TelemetryEngine {
 
     private void discoverZones() {
         String script =
-                "cpu=; gpu=; ts=\n" +
+                "ayn=; cpu=; gpu=; ts=\n" +
                 "for z in /sys/class/thermal/thermal_zone*; do\n" +
                 "  [ -r \"$z/type\" ] && [ -r \"$z/temp\" ] || continue\n" +
                 "  read -r t < \"$z/type\" 2>/dev/null\n" +
                 "  case \"$t\" in\n" +
+                "    " + AYN_CPU_ZONE + ") ayn=\"$z/temp\" ;;\n" +
                 "    cpu*|cpuss*) cpu=\"$cpu $z/temp\" ;;\n" +
                 "    gpu*|gpuss*) gpu=\"$gpu $z/temp\" ;;\n" +
                 "    tsens_tz_sensor*) ts=\"$ts $z/temp\" ;;\n" +
                 "  esac\n" +
                 "done\n" +
+                // Same sensor as AYN; the peak of the other CPU zones is only for devices without it
+                "[ -n \"$ayn\" ] && cpu=\"$ayn\"\n" +
                 "[ -z \"$cpu\" ] && cpu=\"$ts\"\n" +
                 "echo \"Z|$cpu|$gpu\"\n";
         String res = PServerClient.execScript(ctx, DISCOVER_SCRIPT, script);
@@ -573,7 +579,9 @@ public final class TelemetryEngine {
                 String raw = readFirstLine(new File(z, "temp"));
                 if (raw == null) continue;
                 float c = normalizeTempC(parseFloatSafe(raw));
-                if (!Float.isNaN(c) && (Float.isNaN(best) || c > best)) best = c;
+                if (Float.isNaN(c)) continue;
+                if (low.equals(AYN_CPU_ZONE)) return c;
+                if (Float.isNaN(best) || c > best) best = c;
             }
         } catch (Throwable ignored) {}
         return best;

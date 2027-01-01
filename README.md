@@ -38,7 +38,7 @@ Enable any combination and arrange them in any order with instant **▲ / ▼** 
 - **FPS Graph** — Smooth mini sparkline graph drawn right inside the pill
 - **1% Low** (`1%L`) — Average FPS over the slowest 1% of frames in the last 60 seconds, tracked per game
 - **Frame Time** (`ms`)
-- **CPU Temp** — Peak across the Thor's 18 `cpuss`/`cpu` thermal zones (`°C` or `°F`)
+- **CPU Temp** — The same `cpu-0-1` sensor AYN's own TEMP tile uses, so the two agree to within about a degree (they refresh at different moments). Shown in `°C` or `°F`; individual cores can run several degrees hotter
 - **GPU Temp** — Peak across the Thor's 8 `gpuss` thermal zones
 - **Battery Temp** — From Android `BatteryManager`
 - **CPU Load %** — Computed from `/proc/stat` deltas
@@ -86,7 +86,7 @@ Smart labels keep the pill clean: when only CPU temp is enabled it renders `54°
 
 ## Install
 
-1. Download `ThorHUD-v1.2.0.apk` from [Releases](../../releases/latest) and install it on your AYN Thor.
+1. Download `ThorHUD-v1.2.1.apk` from [Releases](../../releases/latest) and install it on your AYN Thor.
 2. Open **ThorHUD** → tap **Grant Overlay Permission**.
 3. *(Recommended)* Tap **Set Battery to Unrestricted** and **Add Quick Settings Tile**.
 4. Flip the top-right switch **On** (or toggle the **ThorHUD** tile in Quick Settings).
@@ -103,7 +103,7 @@ export JAVA_HOME=/path/to/jdk-21
 ./build.sh
 ```
 
-Output: `ThorHUD-v1.2.0.apk` (a local signing keystore `thorhud.keystore` is generated on first build and ignored by git).
+Output: `ThorHUD-v1.2.1.apk` (a local signing keystore `thorhud.keystore` is generated on first build and ignored by git).
 
 ---
 
